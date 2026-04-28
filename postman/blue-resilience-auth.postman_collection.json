@@ -1,0 +1,486 @@
+{
+  "info": {
+    "name": "Blue Resilience Auth (M02)",
+    "_postman_id": "3f9c7b65-90a8-4a9e-9e5b-2e3fbb9c3a2b",
+    "description": "Postman collection for blue-resilience-auth (M02). Public endpoints (health, JWKS, auth) and admin CRUD (tenants, roles, users).\n\nNotes:\n- Admin endpoints require a JWT with role `admin` or scope `admin`.\n- Run `Auth/Admin Login` first to populate {{admin_access_token}}.\n- Default login body includes tenant_id (as requested).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3001", "type": "string" },
+    { "key": "tenant_id", "value": "", "type": "string" },
+    { "key": "admin_email", "value": "", "type": "string" },
+    { "key": "admin_password", "value": "", "type": "string" },
+    { "key": "admin_access_token", "value": "", "type": "string" },
+    { "key": "refresh_token", "value": "", "type": "string" },
+    { "key": "tenant_created_id", "value": "", "type": "string" },
+    { "key": "role_id", "value": "", "type": "string" },
+    { "key": "user_id", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Public",
+      "description": "Endpoints públicos (no requieren auth).",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            },
+            "description": "Health check.\n\n200: {\"status\":\"ok\"}"
+          }
+        },
+        {
+          "name": "JWKS (.well-known)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/.well-known/jwks.json",
+              "host": ["{{baseUrl}}"],
+              "path": [".well-known", "jwks.json"]
+            },
+            "description": "Public JWKS endpoint used by consumers (M1 API / M16 UI) to verify RS256 JWTs.\n\n200: {\"keys\":[...]} "
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "description": "Login / refresh / logout. Run Admin Login first to populate {{admin_access_token}} and {{refresh_token}}.",
+      "item": [
+        {
+          "name": "Admin Login (sets admin_access_token, refresh_token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login returns tokens', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('access_token');",
+                  "  pm.expect(json).to.have.property('refresh_token');",
+                  "});",
+                  "",
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('admin_access_token', json.access_token);",
+                  "pm.collectionVariables.set('refresh_token', json.refresh_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"password\": \"{{admin_password}}\",\n  \"tenant_id\": \"{{tenant_id}}\"\n}\n",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            },
+            "description": "Admin login.\n\nBody includes tenant_id by default.\n\n200: { access_token, refresh_token }\n401: invalid credentials\n429: rate limit / lockout"
+          }
+        },
+        {
+          "name": "Refresh (uses refresh_token; updates admin_access_token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Refresh returns access_token', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('access_token');",
+                  "});",
+                  "pm.collectionVariables.set('admin_access_token', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}\n",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "refresh"]
+            },
+            "description": "Refresh access token using refresh_token.\n\n200: { access_token }\n401: invalid/revoked/expired refresh_token"
+          }
+        },
+        {
+          "name": "Logout (revokes refresh_token; clears tokens vars)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Logout returns 204', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "});",
+                  "pm.collectionVariables.unset('refresh_token');",
+                  "pm.collectionVariables.unset('admin_access_token');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}\n",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "logout"]
+            },
+            "description": "Logout: revokes refresh_token.\n\n204: success\n400: missing refresh_token"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "description": "Admin endpoints (require Bearer {{admin_access_token}}). Run Auth/Admin Login first.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const token = pm.collectionVariables.get('admin_access_token');",
+              "if (!token) {",
+              "  console.warn('admin_access_token is empty. Run Auth/Admin Login first.');",
+              "}"
+            ]
+          }
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{admin_access_token}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "Tenants",
+          "item": [
+            {
+              "name": "List tenants",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/tenants",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["tenants"]
+                },
+                "description": "List tenants.\n\n200: { tenants: [...] }\n401/403: missing token / not admin"
+              }
+            },
+            {
+              "name": "Create tenant (sets tenant_created_id)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Create tenant returns 201 and id', function () {",
+                      "  pm.response.to.have.status(201);",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('id');",
+                      "});",
+                      "pm.collectionVariables.set('tenant_created_id', pm.response.json().id);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "POST",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Demo tenant (Postman)\",\n  \"country_region\": \"ES\",\n  \"metadata\": {\n    \"source\": \"postman\"\n  }\n}\n",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/tenants",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["tenants"]
+                },
+                "description": "Create tenant.\n\n201: tenant\n400: missing name"
+              }
+            },
+            {
+              "name": "Get tenant by id",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/tenants/{{tenant_created_id}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["tenants", "{{tenant_created_id}}"]
+                },
+                "description": "Get tenant by id.\n\n200: tenant\n404: not found"
+              }
+            },
+            {
+              "name": "Update tenant by id",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "PATCH",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"metadata\": {\n    \"updated_by\": \"postman\"\n  }\n}\n",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/tenants/{{tenant_created_id}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["tenants", "{{tenant_created_id}}"]
+                },
+                "description": "Update tenant.\n\n200: updated tenant\n404: not found"
+              }
+            },
+            {
+              "name": "Delete tenant by id",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/tenants/{{tenant_created_id}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["tenants", "{{tenant_created_id}}"]
+                },
+                "description": "Delete tenant.\n\n204: deleted\n404: not found"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Roles",
+          "item": [
+            {
+              "name": "List roles (optional tenant_id query)",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/roles?tenant_id={{tenant_id}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["roles"],
+                  "query": [{ "key": "tenant_id", "value": "{{tenant_id}}" }]
+                },
+                "description": "List roles. If tenant_id is provided, filters by tenant.\n\n200: { roles: [...] }"
+              }
+            },
+            {
+              "name": "Create role (sets role_id)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Create role returns 201 and id', function () {",
+                      "  pm.response.to.have.status(201);",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('id');",
+                      "});",
+                      "pm.collectionVariables.set('role_id', pm.response.json().id);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "POST",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"demo_role_postman\",\n  \"scopes\": [\"read\", \"write\"],\n  \"tenant_id\": \"{{tenant_id}}\"\n}\n",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/roles",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["roles"]
+                },
+                "description": "Create role.\n\n201: role\n400: missing name"
+              }
+            },
+            {
+              "name": "Get role by id",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/roles/{{role_id}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["roles", "{{role_id}}"]
+                },
+                "description": "Get role by id.\n\n200: role\n404: not found"
+              }
+            },
+            {
+              "name": "Update role by id",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "PATCH",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"scopes\": [\"read\"]\n}\n",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/roles/{{role_id}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["roles", "{{role_id}}"]
+                },
+                "description": "Update role.\n\n200: updated role\n404: not found"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Users",
+          "item": [
+            {
+              "name": "List users (tenant filter)",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/users?tenant_id={{tenant_id}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["users"],
+                  "query": [{ "key": "tenant_id", "value": "{{tenant_id}}" }]
+                },
+                "description": "List users (optionally filtered by tenant).\n\n200: { users: [...] }"
+              }
+            },
+            {
+              "name": "Create user (sets user_id)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Create user returns 201 and id', function () {",
+                      "  pm.response.to.have.status(201);",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('id');",
+                      "});",
+                      "pm.collectionVariables.set('user_id', pm.response.json().id);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "POST",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"tenant_id\": \"{{tenant_id}}\",\n  \"email\": \"user_postman_{{$timestamp}}@example.com\",\n  \"password\": \"ChangeMe123!\",\n  \"active\": true,\n  \"regions_allowed\": [\"region-A\"],\n  \"datasets_allowed\": [\"dataset-1\"],\n  \"role_ids\": [\"{{role_id}}\"]\n}\n",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/users",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["users"]
+                },
+                "description": "Create user.\n\n201: user\n400: missing tenant_id/email/password"
+              }
+            },
+            {
+              "name": "Get user by id",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/users/{{user_id}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["users", "{{user_id}}"]
+                },
+                "description": "Get user.\n\n200: user\n404: not found"
+              }
+            },
+            {
+              "name": "Update user ABAC (regions_allowed, datasets_allowed, role_ids)",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "PATCH",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"regions_allowed\": [\"region-B\"],\n  \"datasets_allowed\": [\"dataset-2\"],\n  \"role_ids\": [\"{{role_id}}\"]\n}\n",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/users/{{user_id}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["users", "{{user_id}}"]
+                },
+                "description": "Update user permissions (ABAC) and roles.\n\n200: updated user\n404: not found"
+              }
+            },
+            {
+              "name": "Delete user by id",
+              "request": {
+                "auth": { "type": "bearer" },
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/users/{{user_id}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["users", "{{user_id}}"]
+                },
+                "description": "Delete user.\n\n204: deleted\n404: not found"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+
